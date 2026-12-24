@@ -26,7 +26,7 @@ In my procurement work at Exiros I handled about 17,000 materials and over $25M 
 - Unit and integration tests
 - API documentation with Swagger/OpenAPI
 - Deployment on AWS with a CI/CD pipeline
-- 
+  
 ## How the reorder point works
  
 For each item, with average daily demand *d*, supplier lead time *L* in days, service-level factor *z* and standard deviation of daily demand *σ<sub>d</sub>*:
@@ -65,8 +65,8 @@ FastAPI forecasting service (baselines + neural network)
  
 - [x] Repo setup: README, `.gitignore`, license
 - [x] Synthetic dataset generator
-- [ ] Database schema (items, suppliers, stock levels, demand history, purchase requests, forecasts, users)
-- [ ] Spring Boot API for items, stock levels and purchase requests
+- [x] Database schema (items, suppliers, stock levels, demand history, purchase requests, forecasts, users)
+- [x] Spring Boot API for items, stock levels and purchase requests
 - [ ] Login and roles
 - [ ] Reorder-point calculation, with tests
 - [ ] React dashboard, item page and purchase-request workflow
