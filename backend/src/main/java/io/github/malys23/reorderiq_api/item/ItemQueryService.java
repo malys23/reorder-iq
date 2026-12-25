@@ -25,6 +25,7 @@ public class ItemQueryService {
                 view.stockLevel().getOnHand(), view.stockLevel().getOnOrder(), view.reorderResult().reorderPoint(), view.stockStatus());
     }
 
+    //item summary
     public Page<ItemSummaryDto> list(String search, StockStatus status, Pageable pageable){
         List<ItemView> views = itemStatusService.loadAll();
         //filter
@@ -56,4 +57,5 @@ public class ItemQueryService {
         //return
         return new PageImpl<>(dtoList, pageable, filtered.size());
     }
+
 }

@@ -4,6 +4,7 @@ import io.github.malys23.reorderiq_api.domain.DemandHistory;
 import io.github.malys23.reorderiq_api.domain.Item;
 import io.github.malys23.reorderiq_api.domain.StockLevel;
 import io.github.malys23.reorderiq_api.domain.Supplier;
+import io.github.malys23.reorderiq_api.exception.ItemNotFoundException;
 import io.github.malys23.reorderiq_api.reorder.ReorderResult;
 import io.github.malys23.reorderiq_api.reorder.ReorderService;
 import io.github.malys23.reorderiq_api.reorder.StockStatus;
@@ -59,6 +60,13 @@ public class ItemStatusServiceTest {
 
     private void saveFlatDemand(int itemId, int weeks, int quantity){
         for(int i=0; i<weeks; i++){
+            demandHistoryRepository.save(new DemandHistory(
+                    itemId, START.plusWeeks(i), quantity, false));
+        }
+    }
+
+    private void saveDemandRange(int itemId, int weekStart, int weekEnd, int quantity){
+        for(int i=weekStart; i<=weekEnd; i++){
             demandHistoryRepository.save(new DemandHistory(
                     itemId, START.plusWeeks(i), quantity, false));
         }
@@ -148,7 +156,7 @@ public class ItemStatusServiceTest {
     }
 
     @Test
-    void noDemandCaseGivesInsufficientHistoryAndExcess(){
+    void loadAllNoDemandCaseGivesInsufficientHistoryAndExcess(){
         saveItemAndStock(6, 40, 50, new BigDecimal("0.35"));
         List<ItemView> result = itemStatusService.loadAll();
 
@@ -160,12 +168,131 @@ public class ItemStatusServiceTest {
     }
 
     @Test
-    void missingStockRowThrowsError(){
+    void loadAllMissingStockRowThrowsError(){
         itemRepository.save(new Item(
                 7, "Test item " + 7, "fasteners", supplier, new BigDecimal("0.35"), 9, "A"));
 
         assertThatThrownBy(()-> itemStatusService.loadAll())
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("7");
+                .hasMessageContaining("No stock level for item 7");
+    }
+
+    @Test
+    void loadAllWindowApplied(){
+        saveItemAndStock(8, 100, 0, new BigDecimal("0.35"));
+        saveDemandRange(8, 0, 3, 1000);
+        saveDemandRange(8, 4, 29, 70);
+        for(int i=1; i<5; i++){
+            saveDemandRange(i, 4, 29, 70);
+        }
+        itemRepository.flush();
+        stockLevelRepository.flush();
+        demandHistoryRepository.flush();
+        List<ItemView> all = itemStatusService.loadAll();
+        Map<Integer, ReorderResult> reorderResults = resultsById(all);
+
+        assertThat(reorderResults.get(8).weeksUsed()).isEqualTo(26);
+        assertThat(reorderResults.get(8).dailyMean()).isEqualTo(10);
+        assertThat(reorderResults.get(8).dailyStdDev()).isEqualTo(0);
+        assertThat(reorderResults.get(8).reorderPoint()).isEqualTo(90);
+    }
+
+    @Test
+    void variableDemandThroughLoadAll(){
+        saveItemAndStock(9, 100, 0,  new BigDecimal("0.35"));
+        saveDemandRange(9, 0, 0, 60);
+        saveDemandRange(9, 1, 1, 80);
+        itemRepository.flush();
+        stockLevelRepository.flush();
+        demandHistoryRepository.flush();
+        List<ItemView> all = itemStatusService.loadAll();
+        Map<Integer, ReorderResult> reorderResults = resultsById(all);
+
+        assertThat(reorderResults.get(9).weeksUsed()).isEqualTo(2);
+        assertThat(reorderResults.get(9).dailyMean()).isCloseTo(10, within(0.01));
+        assertThat(reorderResults.get(9).dailyStdDev()).isCloseTo(5.345, within(0.001));
+        assertThat(reorderResults.get(9).safetyStock()).isCloseTo(32.87, within(0.01));
+        assertThat(reorderResults.get(9).reorderPoint()).isCloseTo(122.87, within(0.01));
+    }
+
+    @Test
+    void checkLoadOneAgreesLoadAll(){
+        List<ItemView> all = itemStatusService.loadAll();
+        Map<Integer, StockStatus> statuses = statusesById(all);
+        Map<Integer, ReorderResult> reorderResults = resultsById(all);
+
+        ItemView item1 = itemStatusService.loadOne(1);
+        ItemView item4 = itemStatusService.loadOne(4);
+
+        assertThat(item1.stockStatus()).isEqualTo(statuses.get(1));
+        assertThat(item1.reorderResult().reorderPoint()).isEqualTo(reorderResults.get(1).reorderPoint());
+        assertThat(item1.reorderResult().safetyStock()).isEqualTo(reorderResults.get(1).safetyStock());
+        assertThat(item1.reorderResult().dailyMean()).isEqualTo(reorderResults.get(1).dailyMean());
+        assertThat(item4.stockStatus()).isEqualTo(statuses.get(4));
+        assertThat(item4.reorderResult().reorderPoint()).isEqualTo(reorderResults.get(4).reorderPoint());
+        assertThat(item4.reorderResult().safetyStock()).isEqualTo(reorderResults.get(4).safetyStock());
+        assertThat(item4.reorderResult().dailyMean()).isEqualTo(reorderResults.get(4).dailyMean());
+    }
+
+    @Test
+    void loadOneWindowApplied(){
+        saveItemAndStock(8, 100, 0, new BigDecimal("0.35"));
+        saveDemandRange(8, 0, 3, 1000);
+        saveDemandRange(8, 4, 29, 70);
+        itemRepository.flush();
+        stockLevelRepository.flush();
+        demandHistoryRepository.flush();
+        ItemView item8 = itemStatusService.loadOne(8);
+
+        assertThat(item8.reorderResult().weeksUsed()).isEqualTo(26);
+        assertThat(item8.reorderResult().dailyMean()).isEqualTo(10);
+        assertThat(item8.reorderResult().dailyStdDev()).isEqualTo(0);
+        assertThat(item8.reorderResult().reorderPoint()).isEqualTo(90);
+    }
+
+    @Test
+    void variableDemandThroughLoadOne(){
+        saveItemAndStock(9, 100, 0,  new BigDecimal("0.35"));
+        saveDemandRange(9, 0, 0, 60);
+        saveDemandRange(9, 1, 1, 80);
+        itemRepository.flush();
+        stockLevelRepository.flush();
+        demandHistoryRepository.flush();
+        ItemView item9 = itemStatusService.loadOne(9);
+
+        assertThat(item9.reorderResult().weeksUsed()).isEqualTo(2);
+        assertThat(item9.reorderResult().dailyMean()).isCloseTo(10, within(0.01));
+        assertThat(item9.reorderResult().dailyStdDev()).isCloseTo(5.345, within(0.001));
+        assertThat(item9.reorderResult().safetyStock()).isCloseTo(32.87, within(0.01));
+        assertThat(item9.reorderResult().reorderPoint()).isCloseTo(122.87, within(0.01));
+    }
+
+    @Test
+    void loadOneUnknownItemThrows(){
+        assertThatThrownBy(()-> itemStatusService.loadOne(999999))
+                .isInstanceOf(ItemNotFoundException.class);
+    }
+
+    @Test
+    void loadOneMissingStockRowThrows(){
+        itemRepository.save(new Item(9, "Test item 9", "fasteners", supplier, new BigDecimal("0.35"), 9, "A"));
+        itemRepository.flush();
+
+        assertThatThrownBy(()-> itemStatusService.loadOne(9))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("No stock level for item 9");
+    }
+
+    @Test
+    void loadOneNoDemandGivesInsufficientHistory(){
+        saveItemAndStock(10, 100, 0, new BigDecimal("0.35"));
+        itemRepository.flush();
+        stockLevelRepository.flush();
+        ItemView item10 = itemStatusService.loadOne(10);
+
+        assertThat(item10.reorderResult().insufficientHistory()).isTrue();
+        assertThat(item10.reorderResult().weeksUsed()).isEqualTo(0);
+        assertThat(item10.reorderResult().reorderPoint()).isEqualTo(0);
+        assertThat(item10.stockStatus()).isEqualTo(StockStatus.EXCESS);
     }
 }
